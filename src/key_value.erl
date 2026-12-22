@@ -190,11 +190,11 @@ get(Key, KV, Default) when is_list(KV) ->
 
 get([H|T], KV, Default) when is_map(KV) ->
     case KV of
-       #{H := Child} ->
-           get(T, Child, Default);
-       #{} ->
-           maybe_badkey(Default)
-   end;
+        #{H := Child} ->
+            get(T, Child, Default);
+        #{} ->
+            maybe_badkey(Default)
+    end;
 
 get(Key, KV, Default) when is_map(KV) ->
     maybe_badkey(maps:get(Key, KV, Default));
@@ -492,66 +492,74 @@ set(Key, Value, KV) ->
 
 
 %% -----------------------------------------------------------------------------
-%% @doc Inserts or updates a Value at the given Key or Path within a KV map 
-%% or proplist. If Key is a path (list of keys), it traverses or creates 
+%% @doc Inserts or updates a Value at the given Key or Path within a KV map
+%% or proplist. If Key is a path (list of keys), it traverses or creates
 %% the nested structure maintaining the parent's data type.
 %% @end
 %% -----------------------------------------------------------------------------
 -spec put(Key :: key(), Value :: any(), KV :: t()) -> NewKV :: t().
 
 put([H], Value, KV) ->
-	put(H, Value, KV);
+    put(H, Value, KV);
 
 put([H | T], Value, KV) when is_list(KV) ->
-	InnerTerm = put(T, Value, get(H, KV, [])),
-	lists:keystore(H, 1, KV, {H, InnerTerm});
+    InnerTerm = put(T, Value, get(H, KV, [])),
+    lists:keystore(H, 1, KV, {H, InnerTerm});
 
 put([H | T], Value, KV) when is_map(KV) ->
-	InnerTerm = put(T, Value, get(H, KV, #{})),
-	KV#{H => InnerTerm};
+    InnerTerm = put(T, Value, get(H, KV, #{})),
+    KV#{H => InnerTerm};
 
 put([], _Value, _KV) ->
-	error(badkey);
+    error(badkey);
 
 put(Key, Value, KV) when is_list(KV) ->
-	lists:keystore(Key, 1, KV, {Key, Value});
+    lists:keystore(Key, 1, KV, {Key, Value});
 
 put(Key, Value, KV) when is_map(KV) ->
-	KV#{Key => Value};
+    KV#{Key => Value};
 
 put(_Key, _Value, _KV) ->
-	error(badarg).
+    error(badarg).
 
 
 %% -----------------------------------------------------------------------------
 %% @doc Removes the Key or Path from the KV structure.
-%% Maintains the data type (map or proplist) of the parent when traversing.
+%% If an intermediate key in Path does not exist, KV is returned unchanged.
 %% @end
 %% -----------------------------------------------------------------------------
 -spec remove(Key :: key(), KV :: t()) -> NewKV :: t().
 
 remove([H], KV) ->
-	remove(H, KV);
+    remove(H, KV);
 
 remove([H | T], KV) when is_list(KV) ->
-	InnerTerm = remove(T, get(H, KV, [])),
-	lists:keystore(H, 1, KV, {H, InnerTerm});
+    case lists:keyfind(H, 1, KV) of
+        {H, Child} ->
+            lists:keystore(H, 1, KV, {H, remove(T, Child)});
+        false ->
+            KV
+    end;
 
 remove([H | T], KV) when is_map(KV) ->
-	InnerTerm = remove(T, get(H, KV, #{})),
-	KV#{H => InnerTerm};
+    case KV of
+        #{H := Child} ->
+            KV#{H => remove(T, Child)};
+        #{} ->
+            KV
+    end;
 
-remove([], _KV)  ->
-	error(badkey);
+remove([], _KV) ->
+    error(badkey);
 
 remove(Key, KV) when is_list(KV) ->
-	lists:keydelete(Key, 1, KV);
+    lists:keydelete(Key, 1, KV);
 
 remove(Key, KV) when is_map(KV) ->
-	maps:remove(Key, KV);
+    maps:remove(Key, KV);
 
 remove(_Key, _KV) ->
-	error(badarg).
+    error(badarg).
 
 
 %% -----------------------------------------------------------------------------
@@ -562,40 +570,40 @@ remove(_Key, _KV) ->
 -spec take(Key :: key(), KV :: t()) -> {Value :: term(), NewKV :: t()} | error.
 
 take([H], KV) ->
-	take(H, KV);
+    take(H, KV);
 
 take([H | T], KV) when is_list(KV) ->
-	case take(T, get(H, KV, [])) of
-		{Val, InnerTerm} ->
-			{Val, lists:keystore(H, 1, KV, {H, InnerTerm})};
-		error ->
-			error
-	end;
+    case take(T, get(H, KV, [])) of
+        {Val, InnerTerm} ->
+            {Val, lists:keystore(H, 1, KV, {H, InnerTerm})};
+        error ->
+            error
+    end;
 
 take([H | T], KV) when is_map(KV) ->
-	case take(T, get(H, KV, #{})) of
-		{Val, InnerTerm} ->
-			{Val, KV#{H => InnerTerm}};
-		error ->
-			error
-	end;
+    case take(T, get(H, KV, #{})) of
+        {Val, InnerTerm} ->
+            {Val, KV#{H => InnerTerm}};
+        error ->
+            error
+    end;
 
-take([], _KV)  ->
-	error(badkey);
+take([], _KV) ->
+    error(badkey);
 
 take(Key, KV) when is_list(KV) ->
-	case lists:keytake(Key, 1, KV) of
-		{value, {_Key, Value}, NewKV} ->
-			{Value, NewKV};
-		false ->
-			error
-	end;
+    case lists:keytake(Key, 1, KV) of
+        {value, {_Key, Value}, NewKV} ->
+            {Value, NewKV};
+        false ->
+            error
+    end;
 
 take(Key, KV) when is_map(KV) ->
-	maps:take(Key, KV);
+    maps:take(Key, KV);
 
 take(_Key, _KV) ->
-	error(badarg).
+    error(badarg).
 
 
 %% -----------------------------------------------------------------------------
