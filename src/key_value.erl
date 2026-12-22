@@ -91,9 +91,9 @@ normalize(KV) when is_list(KV) ->
         lists:foldl(
             fun
                 ({K, V}, Acc) ->
-                    maps:put(K, V, Acc);
+                    Acc#{K => V};
                 (K, Acc) when is_atom(K) ->
-                    maps:put(K, true, Acc)
+                    Acc#{K => true}
             end,
             maps:new(),
             KV
@@ -189,10 +189,10 @@ get(Key, KV, Default) when is_list(KV) ->
     end;
 
 get([H|T], KV, Default) when is_map(KV) ->
-    case maps:find(H, KV) of
-        {ok, Child} ->
+    case KV of
+        #{H := Child} ->
             get(T, Child, Default);
-        error ->
+        #{} ->
             maybe_badkey(Default)
     end;
 
@@ -369,7 +369,7 @@ collect(Keys, KV) ->
 
 collect(Keys, Map, Opts0) when is_list(Keys) andalso is_map(Opts0) ->
     Opts1 = maps:merge(?DEFAULT_COLLECT_OPTS, Opts0),
-    Opts = maps:put(?COLLECT_VALUES, false, Opts1),
+    Opts = Opts1#{?COLLECT_VALUES => false},
     Acc = case maps:get(return, Opts) of
         list -> [];
         map -> maps:new()
@@ -477,7 +477,7 @@ collect_values(Keys, Map, Opts0) ->
     %% We remove the posibility of a user forcing this function to behave like
     %% collect_values/3 to maintain the semantics of the API.
     Opts1 = maps:merge(?DEFAULT_COLLECT_OPTS, Opts0),
-    Opts = maps:put(?COLLECT_VALUES, false, Opts1),
+    Opts = Opts1#{?COLLECT_VALUES => false},
     do_collect(Keys, Map, Opts, []).
 
 
@@ -492,55 +492,64 @@ set(Key, Value, KV) ->
 
 
 %% -----------------------------------------------------------------------------
-%% @doc
-%% If Key is a tuple it will be treated as a list
+%% @doc Inserts or updates a Value at the given Key or Path within a KV map
+%% or proplist. If Key is a path (list of keys), it traverses or creates
+%% the nested structure maintaining the parent's data type.
 %% @end
 %% -----------------------------------------------------------------------------
 -spec put(Key :: key(), Value :: any(), KV :: t()) -> NewKV :: t().
 
-put([H|[]], Value, KV) ->
+put([H], Value, KV) ->
     put(H, Value, KV);
 
-put([H|T], Value, KV) when is_list(KV) ->
+put([H | T], Value, KV) when is_list(KV) ->
     InnerTerm = put(T, Value, get(H, KV, [])),
     lists:keystore(H, 1, KV, {H, InnerTerm});
 
-put([H|T], Value, KV) when is_map(KV) ->
-    InnerTerm = put(T, Value, get(H, KV, [])),
-    maps:put(H, InnerTerm, KV);
+put([H | T], Value, KV) when is_map(KV) ->
+    InnerTerm = put(T, Value, get(H, KV, #{})),
+    KV#{H => InnerTerm};
 
-put([], _, _)  ->
+put([], _Value, _KV) ->
     error(badkey);
 
 put(Key, Value, KV) when is_list(KV) ->
     lists:keystore(Key, 1, KV, {Key, Value});
 
 put(Key, Value, KV) when is_map(KV) ->
-    maps:put(Key, Value, KV);
+    KV#{Key => Value};
 
-put(_, _, _) ->
+put(_Key, _Value, _KV) ->
     error(badarg).
 
 
 %% -----------------------------------------------------------------------------
-%% @doc
+%% @doc Removes the Key or Path from the KV structure.
+%% If an intermediate key in Path does not exist, KV is returned unchanged.
 %% @end
 %% -----------------------------------------------------------------------------
 -spec remove(Key :: key(), KV :: t()) -> NewKV :: t().
 
-
-remove([H|[]], KV) ->
+remove([H], KV) ->
     remove(H, KV);
 
-remove([H|T], KV) when is_list(KV) ->
-    InnerTerm = remove(T, get(H, KV, [])),
-    lists:keystore(H, 1, KV, {H, InnerTerm});
+remove([H | T], KV) when is_list(KV) ->
+    case lists:keyfind(H, 1, KV) of
+        {H, Child} ->
+            lists:keystore(H, 1, KV, {H, remove(T, Child)});
+        false ->
+            KV
+    end;
 
-remove([H|T], KV) when is_map(KV) ->
-    InnerTerm = remove(T, get(H, KV, [])),
-    maps:put(H, InnerTerm, KV);
+remove([H | T], KV) when is_map(KV) ->
+    case KV of
+        #{H := Child} ->
+            KV#{H => remove(T, Child)};
+        #{} ->
+            KV
+    end;
 
-remove([], _)  ->
+remove([], _KV) ->
     error(badkey);
 
 remove(Key, KV) when is_list(KV) ->
@@ -549,22 +558,21 @@ remove(Key, KV) when is_list(KV) ->
 remove(Key, KV) when is_map(KV) ->
     maps:remove(Key, KV);
 
-remove(_, _) ->
+remove(_Key, _KV) ->
     error(badarg).
 
 
 %% -----------------------------------------------------------------------------
-%% @doc
+%% @doc Extracts the Value associated with Key or Path and returns a tuple
+%% containing the Value and the NewKV structure without the Key.
 %% @end
 %% -----------------------------------------------------------------------------
--spec take(Key :: key(), KV :: t()) ->
-    {Value :: term(), NewKV :: t()} | error.
+-spec take(Key :: key(), KV :: t()) -> {Value :: term(), NewKV :: t()} | error.
 
-
-take([H|[]], KV) ->
+take([H], KV) ->
     take(H, KV);
 
-take([H|T], KV) when is_list(KV) ->
+take([H | T], KV) when is_list(KV) ->
     case take(T, get(H, KV, [])) of
         {Val, InnerTerm} ->
             {Val, lists:keystore(H, 1, KV, {H, InnerTerm})};
@@ -572,20 +580,20 @@ take([H|T], KV) when is_list(KV) ->
             error
     end;
 
-take([H|T], KV) when is_map(KV) ->
-    case take(T, get(H, KV, [])) of
+take([H | T], KV) when is_map(KV) ->
+    case take(T, get(H, KV, #{})) of
         {Val, InnerTerm} ->
-            {Val, maps:put(H, InnerTerm, KV)};
+            {Val, KV#{H => InnerTerm}};
         error ->
             error
     end;
 
-take([], _)  ->
+take([], _KV) ->
     error(badkey);
 
 take(Key, KV) when is_list(KV) ->
     case lists:keytake(Key, 1, KV) of
-        {value, {Key, Value}, NewKV} ->
+        {value, {_Key, Value}, NewKV} ->
             {Value, NewKV};
         false ->
             error
@@ -594,9 +602,8 @@ take(Key, KV) when is_list(KV) ->
 take(Key, KV) when is_map(KV) ->
     maps:take(Key, KV);
 
-take(_, _) ->
+take(_Key, _KV) ->
     error(badarg).
-
 
 
 %% -----------------------------------------------------------------------------
@@ -682,14 +689,14 @@ to_map(KV) when is_list(KV) ->
                     true ->
                         Acc;
                     false ->
-                        maps:put(K, V, Acc)
+                        Acc#{K => V}
                 end;
             (K, Acc) ->
                 case maps:is_key(K, Acc) of
                     true ->
                         Acc;
                     false ->
-                        maps:put(K, true, Acc)
+                        Acc#{K => true}
                 end
         end,
         #{},
