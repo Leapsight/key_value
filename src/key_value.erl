@@ -174,7 +174,7 @@ get([H|[]], KV, Default) ->
 
 get([H|T], KV, Default) when is_list(KV) ->
     case lists:keyfind(H, 1, KV) of
-        {H, Child} ->
+        {_, Child} ->
             get(T, Child, Default);
         false ->
             maybe_expand(H, KV, Default)
@@ -182,7 +182,7 @@ get([H|T], KV, Default) when is_list(KV) ->
 
 get(Key, KV, Default) when is_list(KV) ->
     case lists:keyfind(Key, 1, KV) of
-        {Key, Value} ->
+        {_, Value} ->
             Value;
         false ->
             maybe_expand(Key, KV, Default)
@@ -535,7 +535,7 @@ remove([H], KV) ->
 
 remove([H | T], KV) when is_list(KV) ->
     case lists:keyfind(H, 1, KV) of
-        {H, Child} ->
+        {_, Child} ->
             lists:keystore(H, 1, KV, {H, remove(T, Child)});
         false ->
             KV

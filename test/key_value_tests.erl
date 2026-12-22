@@ -158,3 +158,12 @@ take_nested_test() ->
 take_numeric_key_test() ->
     %% lists:keytake/3 compares with ==, so 1 matches 1.0
     ?assertEqual({x, []}, key_value:take(1, [{1.0, x}])).
+
+numeric_key_path_test() ->
+    %% lists:keyfind/3 compares with ==, so 1 matches 1.0
+    KV = [{1.0, [{b, 1}, {c, 2}]}],
+    ?assertEqual(x, key_value:get(1, [{1.0, x}])),
+    ?assertEqual(1, key_value:get([1, b], KV)),
+    ?assertMatch([{_, [{c, 2}]}], key_value:remove([1, b], KV)),
+    ?assertMatch({1, [{_, [{c, 2}]}]}, key_value:take([1, b], KV)),
+    ?assertMatch([{_, [{b, 2}]}], key_value:put([1, b], 2, [{1.0, [{b, 1}]}])).

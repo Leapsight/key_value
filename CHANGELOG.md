@@ -2,6 +2,13 @@
 
 All notable changes to `key_value` are documented in this file.
 
+## 1.2.1
+
+### Fixed
+
+- `get/2,3` no longer crashes with `case_clause` on proplists when `lists:keyfind/3` matches numerically equal keys of different types (e.g., `get(1, [{1.0, x}])` now returns `x`). Because `put/3`, `set/3` and `take/2` use `get/3` to traverse nested paths, they no longer crash on such paths either.
+- `remove/2` no longer crashes with `case_clause` on nested proplist paths with numerically equal keys of different types (e.g., `remove([1, b], [{1.0, [{b, 1}]}])`).
+
 ## 1.2.0
 
 ### Changed
